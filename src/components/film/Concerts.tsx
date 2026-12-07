@@ -2,8 +2,9 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, useState } from "react";
-import { VIDEOS, type VideoType } from "@/data/videos";
+import { DEFAULT_POSTER, DEFAULT_VIDEO, VIDEOS, type VideoType } from "@/data/videos";
 import { formatDate } from "@/hooks/useFilmScroll";
+import LiquidHoverImage from "@/components/film/LiquidHoverImage";
 
 export default function Concerts() {
   const [tab, setTab] = useState<VideoType>("live");
@@ -88,40 +89,28 @@ export default function Concerts() {
             viewport={{ once: true, margin: "-8%" }}
             transition={{ delay: (i % 4) * 0.05, duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
             className="group/tile relative aspect-[9/16] overflow-hidden border border-line text-left"
-            onMouseEnter={(e) => {
-              const vid = e.currentTarget.querySelector("video");
-              void vid?.play().catch(() => undefined);
-            }}
-            onMouseLeave={(e) => {
-              const vid = e.currentTarget.querySelector("video");
-              if (!vid) return;
-              vid.pause();
-              vid.currentTime = 0;
-            }}
           >
-            <div
-              className="absolute inset-0 bg-cover bg-center transition duration-700 group-hover/tile:scale-105"
-              style={{ backgroundImage: "url(/images/hero-poster.jpg)" }}
-            />
-            <video
-              src="/videos/hero.mp4"
-              muted
-              loop
-              playsInline
-              preload="none"
-              className="tile-video pointer-events-none absolute inset-0 h-full w-full object-cover"
-            />
-            <div className="absolute inset-0 bg-[linear-gradient(0deg,rgba(18,12,10,.9),transparent_52%)]" />
-            <span className="absolute left-2.5 top-2.5 font-mono text-[9px] uppercase tracking-[0.14em] text-cream/80">
+            {/* Image fixe ; le concert ne joue que dans la bulle sous la souris. */}
+            <div className="absolute inset-0 transition duration-700 group-hover/tile:scale-105">
+              <LiquidHoverImage
+                src={v.poster ?? DEFAULT_POSTER}
+                videoSrc={v.video ?? DEFAULT_VIDEO}
+                className="h-full w-full"
+                brush={0.18}
+              />
+            </div>
+            {/* Les calques décoratifs laissent passer la souris jusqu'à l'image. */}
+            <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(0deg,rgba(18,12,10,.9),transparent_52%)]" />
+            <span className="pointer-events-none absolute left-2.5 top-2.5 font-mono text-[9px] uppercase tracking-[0.14em] text-cream/80">
               {v.type === "live" ? "Live" : "Édit"}
             </span>
-            <div className="absolute inset-x-0 bottom-0 p-3.5">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3.5">
               <p className="display text-[0.98rem] normal-case tracking-[-0.02em] text-white">{v.artist}</p>
               <p className="mt-1 font-mono text-[9.5px] tracking-[0.04em] text-cream/55">
                 {v.lieu} · {formatDate(v.date)}
               </p>
             </div>
-            <span className="absolute inset-[10px] border border-red/0 transition group-hover/tile:border-red/80" />
+            <span className="pointer-events-none absolute inset-[10px] border border-red/0 transition group-hover/tile:border-red/80" />
           </motion.button>
         ))}
       </div>
@@ -148,8 +137,8 @@ export default function Concerts() {
               onClick={(e) => e.stopPropagation()}
             >
               <video
-                src="/videos/hero.mp4"
-                poster="/images/hero-poster.jpg"
+                src={current.video ?? DEFAULT_VIDEO}
+                poster={current.poster ?? DEFAULT_POSTER}
                 controls
                 autoPlay
                 playsInline

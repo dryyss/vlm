@@ -246,15 +246,6 @@ button {
   will-change: transform;
 }
 
-.tile-video {
-  opacity: 0;
-  transition: opacity 0.55s var(--ease-out);
-}
-
-.group\/tile:hover .tile-video {
-  opacity: 1;
-}
-
 .iris-open {
   clip-path: circle(150% at 50% 48%);
 }

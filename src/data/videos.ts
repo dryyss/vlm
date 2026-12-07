@@ -6,7 +6,14 @@ export type Video = {
   lieu: string;
   date: string;
   type: VideoType;
+  /** Image fixe de la vignette (dans /public). Par défaut : DEFAULT_POSTER. */
+  poster?: string;
+  /** Clip joué dans la bulle au survol et dans la visionneuse. Par défaut : DEFAULT_VIDEO. */
+  video?: string;
 };
+
+export const DEFAULT_POSTER = "/images/hero-poster.jpg";
+export const DEFAULT_VIDEO = "/videos/hero.mp4";
 
 export const VIDEOS: Video[] = [
   { id: "l1", artist: "Tyler, The Creator", lieu: "Rock en Seine", date: "2026-08-26", type: "live" },
