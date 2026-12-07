@@ -110,7 +110,7 @@ export default function Concerts() {
                 {v.lieu} · {formatDate(v.date)}
               </p>
             </div>
-            <span className="pointer-events-none absolute inset-[10px] border border-red/0 transition group-hover/tile:border-red/80" />
+            <span className="pointer-events-none absolute inset-[10px] border border-red/0 transition group-hover/tile:border-red/80 group-has-[[data-liquid-live]]/tile:border-red/80" />
           </motion.button>
         ))}
       </div>
