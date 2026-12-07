@@ -227,6 +227,7 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
   let video: HTMLVideoElement | null = null;
   let videoBroken = false;
   let videoMix = 0;
+  let bubbleBorn = false; // vrai pendant la première image d'une nouvelle bulle
   // On n'envoie une image vidéo au GPU que lorsqu'elle est nouvelle (quand le navigateur sait le dire).
   const canWatchFrames = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
   let videoFrameWaiting = true;
@@ -424,8 +425,9 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
 
   /* --------------------------------- vidéo -------------------------------- */
 
-  function playVideo() {
-    if (!videoSrc || videoBroken) return;
+  /** Crée la vidéo et lance son téléchargement, sans la jouer. */
+  function ensureVideo() {
+    if (!videoSrc || videoBroken || destroyed) return null;
     if (!video) {
       video = document.createElement("video");
       video.muted = true;
@@ -447,7 +449,13 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
         video.requestVideoFrameCallback(onFrame);
       }
     }
-    void video.play().catch(() => undefined);
+    return video;
+  }
+
+  function playVideo() {
+    void ensureVideo()
+      ?.play()
+      .catch(() => undefined);
   }
 
   function uploadVideoFrame() {
@@ -564,6 +572,9 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     points = points.filter((p) => now - p.born < TRAIL_LIFE);
 
     const hasVideoFrame = uploadVideoFrame();
+    // Vidéo déjà prête à la naissance de la bulle : elle apparaît avec elle, sans fondu d'attente.
+    if (bubbleBorn && hasVideoFrame) videoMix = 1;
+    bubbleBorn = false;
     videoMix += ((hasVideoFrame ? 1 : 0) - videoMix) * (1 - Math.exp(-dt * 9));
 
     drawTrail(now);
@@ -606,6 +617,7 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     playVideo();
     if (running) return;
     running = true;
+    bubbleBorn = true;
     lastTime = performance.now();
     frame = requestAnimationFrame(tick);
   }
@@ -653,10 +665,35 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
   width = root.offsetWidth;
   height = root.offsetHeight;
 
+  /* ----------------------------- préchargement ---------------------------- */
+
+  // L'extrait se télécharge dès que la vignette approche de l'écran : au premier
+  // survol, la bulle montre la vidéo tout de suite au lieu d'attendre le réseau.
+  // Rien n'est chargé là où la bulle n'existe pas (tactile, animations réduites)
+  // ni quand le visiteur économise ses données.
+  let warmup: IntersectionObserver | null = null;
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })
+    .connection;
+  const frugal = Boolean(connection?.saveData) || /2g/.test(connection?.effectiveType ?? "");
+  const canHover = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (videoSrc && canHover && !frugal && !reducedMotion.matches && "IntersectionObserver" in window) {
+    warmup = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        warmup?.disconnect();
+        warmup = null;
+        ensureVideo();
+      },
+      { rootMargin: "300px 0px" },
+    );
+    warmup.observe(root);
+  }
+
   return () => {
     destroyed = true;
     clearTimeout(idleTimer);
     observer.disconnect();
+    warmup?.disconnect();
     root.removeEventListener("pointerenter", track);
     root.removeEventListener("pointermove", track);
     root.removeEventListener("pointerleave", leave);

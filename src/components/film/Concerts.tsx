@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, useState } from "react";
-import { DEFAULT_POSTER, DEFAULT_VIDEO, VIDEOS, type VideoType } from "@/data/videos";
+import { DEFAULT_POSTER, DEFAULT_PREVIEW, DEFAULT_VIDEO, VIDEOS, type VideoType } from "@/data/videos";
 import { formatDate } from "@/hooks/useFilmScroll";
 import LiquidHoverImage from "@/components/film/LiquidHoverImage";
 
@@ -94,7 +94,7 @@ export default function Concerts() {
             <div className="absolute inset-0 transition duration-700 group-hover/tile:scale-105">
               <LiquidHoverImage
                 src={v.poster ?? DEFAULT_POSTER}
-                videoSrc={v.video ?? DEFAULT_VIDEO}
+                videoSrc={v.preview ?? v.video ?? DEFAULT_PREVIEW}
                 className="h-full w-full"
                 brush={0.18}
               />

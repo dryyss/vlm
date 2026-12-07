@@ -8,12 +8,30 @@ export type Video = {
   type: VideoType;
   /** Image fixe de la vignette (dans /public). Par défaut : DEFAULT_POSTER. */
   poster?: string;
-  /** Clip joué dans la bulle au survol et dans la visionneuse. Par défaut : DEFAULT_VIDEO. */
+  /** Clip complet, joué dans la visionneuse. Par défaut : DEFAULT_VIDEO. */
   video?: string;
+  /**
+   * Extrait léger joué dans la bulle au survol. Par défaut : `video` s'il est
+   * renseigné, sinon DEFAULT_PREVIEW. Voir la commande ffmpeg ci-dessous.
+   */
+  preview?: string;
 };
 
 export const DEFAULT_POSTER = "/images/hero-poster.jpg";
 export const DEFAULT_VIDEO = "/videos/hero.mp4";
+
+/*
+ * Extrait de bulle : vertical, 720 px de haut, sans son, index en tête de fichier
+ * (faststart) pour démarrer sans attendre la fin du téléchargement. Compter
+ * moins de 1 Mo pour 8 s, contre 19 Mo pour le clip complet.
+ *
+ *   ffmpeg -i clip.mp4 -an -vf "crop=ih*9/16:ih,scale=-2:720" \
+ *     -c:v libx264 -preset slow -crf 28 -pix_fmt yuv420p \
+ *     -movflags +faststart clip-preview.mp4
+ *
+ * (retirer « crop=ih*9/16:ih, » si le clip est déjà vertical)
+ */
+export const DEFAULT_PREVIEW = "/videos/hero-preview.mp4";
 
 export const VIDEOS: Video[] = [
   { id: "l1", artist: "Tyler, The Creator", lieu: "Rock en Seine", date: "2026-08-26", type: "live" },
