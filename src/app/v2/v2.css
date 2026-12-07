@@ -1,0 +1,134 @@
+/* Piste graphique n°2 : magazine à collectionner. Tout est préfixé .v2 pour ne rien toucher ailleurs. */
+.v2 {
+  --v2-paper: #fffdf5;
+  --v2-ink: #0b0b0b;
+  --v2-red: #ff2a1f;
+  --v2-yellow: #ffe600;
+  --v2-pink: #ff4fb4;
+  --v2-lime: #a6ff00;
+  --v2-blue: #2447ff;
+  background: var(--v2-paper);
+  color: var(--v2-ink);
+}
+
+/* Dans la couche « components » : les utilitaires Tailwind (leading-*, text-*) gardent la main. */
+@layer components {
+  .v2-display {
+    font-family: var(--font-anton), Impact, "Arial Narrow", sans-serif;
+    text-transform: uppercase;
+    line-height: 0.86;
+    letter-spacing: 0.005em;
+  }
+
+  .v2-pixel {
+    font-family: var(--font-pixel), ui-monospace, monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+}
+
+/* Contour noir épais sous le remplissage, comme un titre de couverture. */
+.v2-stroke {
+  -webkit-text-stroke: 0.07em var(--v2-ink);
+  paint-order: stroke fill;
+}
+
+.v2-shadow {
+  filter: drop-shadow(0.05em 0.05em 0 var(--v2-ink));
+}
+
+/* Autocollant cliquable. La couleur est posée ici : le site force celle des liens ailleurs. */
+.v2-sticker {
+  display: inline-block;
+  border: 3px solid var(--v2-ink);
+  padding: 0.55em 0.75em;
+  color: var(--v2-ink);
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 4px 4px 0 var(--v2-drop, var(--v2-ink));
+  transition: transform 0.2s;
+}
+
+.v2-sticker:hover {
+  transform: translateY(-2px);
+}
+
+/* Trame d'imprimerie. */
+.v2-halftone {
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.6) 0 1.1px, transparent 1.4px);
+  background-size: 5px 5px;
+}
+
+.v2-barcode {
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 2px,
+    transparent 2px 3px,
+    currentColor 3px 4px,
+    transparent 4px 7px,
+    currentColor 7px 10px,
+    transparent 10px 11px,
+    currentColor 11px 12px,
+    transparent 12px 15px
+  );
+}
+
+/* Pastille en étoile. */
+.v2-burst {
+  clip-path: polygon(
+    50% 0%, 59% 12%, 72% 4%, 76% 18%, 90% 14%, 88% 29%, 100% 34%, 91% 46%, 100% 58%, 88% 64%,
+    91% 79%, 77% 78%, 73% 93%, 60% 85%, 50% 100%, 40% 85%, 27% 93%, 23% 78%, 9% 79%, 12% 64%,
+    0% 58%, 9% 46%, 0% 34%, 12% 29%, 10% 14%, 24% 18%, 28% 4%, 41% 12%
+  );
+}
+
+/* Reflet holographique des cartes à collectionner. */
+.v2-holo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    transparent 22%,
+    rgba(255, 0, 200, 0.34) 36%,
+    rgba(0, 255, 240, 0.34) 46%,
+    rgba(255, 255, 0, 0.34) 56%,
+    transparent 70%
+  );
+  background-size: 260% 260%;
+  mix-blend-mode: color-dodge;
+  animation: v2-holo 5.5s linear infinite;
+}
+
+@keyframes v2-holo {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -130% 0;
+  }
+}
+
+.v2-blink {
+  animation: v2-blink 1.1s steps(2, jump-none) infinite;
+}
+
+@keyframes v2-blink {
+  to {
+    opacity: 0.15;
+  }
+}
+
+/* Lignes d'écran cathodique pour la visionneuse. */
+.v2-scanlines {
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-holo::after,
+  .v2-blink {
+    animation: none;
+  }
+}

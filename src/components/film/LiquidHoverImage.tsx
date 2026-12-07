@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 type LiquidOptions = {
   /** Force de la déformation liquide, en fraction de la taille de l'image. */
@@ -9,13 +9,20 @@ type LiquidOptions = {
   rgbShift: number;
   /** Rayon de la bulle, en fraction du plus petit côté. */
   brush: number;
+  /** Encre de la bichromie (0 à 1 par canal), ou null pour laisser l'image telle quelle. */
+  ink: [number, number, number] | null;
 };
 
-type LiquidHoverImageProps = Partial<LiquidOptions> & {
+type LiquidHoverImageProps = Partial<Omit<LiquidOptions, "ink">> & {
   /** Image fixe, affichée en permanence. */
   src: string;
   /** Vidéo qui ne joue que dans la trace du pinceau, sous la souris. */
   videoSrc?: string;
+  /**
+   * Couleur d'encre (« #rrggbb »). L'image fixe est alors imprimée en bichromie de
+   * cette couleur, et seule la bulle montre la vidéo en vraies couleurs.
+   */
+  tint?: string;
   alt?: string;
   className?: string;
 };
@@ -29,6 +36,7 @@ type LiquidHoverImageProps = Partial<LiquidOptions> & {
 export default function LiquidHoverImage({
   src,
   videoSrc,
+  tint,
   alt = "",
   className = "",
   strength = 0.04,
@@ -38,11 +46,12 @@ export default function LiquidHoverImage({
   const rootRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const optionsRef = useRef<LiquidOptions>({ strength, rgbShift, brush });
+  const ink = useMemo(() => parseHexColor(tint), [tint]);
+  const optionsRef = useRef<LiquidOptions>({ strength, rgbShift, brush, ink });
 
   useEffect(() => {
-    optionsRef.current = { strength, rgbShift, brush };
-  }, [strength, rgbShift, brush]);
+    optionsRef.current = { strength, rgbShift, brush, ink };
+  }, [strength, rgbShift, brush, ink]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -64,7 +73,19 @@ export default function LiquidHoverImage({
         decoding="async"
         draggable={false}
         className="absolute inset-0 h-full w-full object-cover"
+        style={ink ? { filter: PRINT_FILTER } : undefined}
       />
+      {/* Bichromie au repos : même rendu que le shader, qui prend le relais dès que la bulle existe. */}
+      {ink && (
+        <>
+          <div aria-hidden className="pointer-events-none absolute inset-0 mix-blend-multiply" style={{ background: tint }} />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 mix-blend-screen"
+            style={{ background: `rgb(${ink.map((channel) => Math.round(channel * 255 * PRINT_SHADOW)).join(" ")})` }}
+          />
+        </>
+      )}
       {/* Le canvas WebGL est créé ici au premier survol, puis retiré au repos. */}
       <div ref={mountRef} aria-hidden className="pointer-events-none absolute inset-0" />
     </div>
@@ -83,6 +104,19 @@ const SPEED_FOR_FULL_PUSH = 2.2; // tailles d'image par seconde
 const AUTO_DWELL = 4500; // ms qu'une image garde la bulle avant de la passer à sa voisine de rangée
 const AUTO_SETTLE = 140; // ms sans scroll avant de choisir l'image animée
 const AUTO_PUSH = 3.5; // la bulle automatique est lente : on amplifie son sillage
+
+// Impression en bichromie : niveaux de gris contrastés, multipliés par l'encre, puis les
+// ombres gardent un peu d'encre (fusion « écran ») pour ne pas tomber au noir.
+// Le rendu CSS (image au repos) et le shader (image dans le canvas) suivent la même recette.
+const PRINT_FILTER = "grayscale(1) contrast(1.2)";
+const PRINT_SHADOW = 0.24;
+
+function parseHexColor(hex?: string): [number, number, number] | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex ?? "");
+  if (!match) return null;
+  const value = parseInt(match[1], 16);
+  return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
+}
 
 const VERTEX = `
 attribute vec2 aPos;
@@ -109,6 +143,14 @@ uniform float uVideoMix;
 uniform float uStrength;
 uniform float uRgbShift;
 uniform float uTime;
+uniform vec3 uInk;
+uniform float uPrint;
+
+vec3 printed(vec3 color) {
+  float gray = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  vec3 inked = clamp((gray - 0.5) * 1.2 + 0.5, 0.0, 1.0) * uInk;
+  return inked + uInk * ${PRINT_SHADOW.toFixed(2)} * (1.0 - inked);
+}
 
 float ink(vec2 uv) {
   return texture2D(uTrail, uv).b;
@@ -151,6 +193,9 @@ void main() {
     texture2D(uVideo, vuv - vsplit).b
   );
 
+  // Avec une encre, l'image fixe est imprimée ; la vidéo reste en vraies couleurs dans la bulle.
+  still = mix(still, printed(still), uPrint);
+
   float mask = smoothstep(0.42, 0.56, m) * uVideoMix;
   gl_FragColor = vec4(mix(still, moving, mask), 1.0);
 }`;
@@ -164,7 +209,7 @@ type GLState = {
   videoTex: WebGLTexture;
   trailTex: WebGLTexture;
   uniforms: Record<
-    "uVideoScale" | "uTexel" | "uVideoMix" | "uStrength" | "uRgbShift" | "uTime",
+    "uVideoScale" | "uTexel" | "uVideoMix" | "uStrength" | "uRgbShift" | "uTime" | "uInk" | "uPrint",
     WebGLUniformLocation | null
   >;
 };
@@ -459,6 +504,8 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
         uStrength: gl.getUniformLocation(program, "uStrength"),
         uRgbShift: gl.getUniformLocation(program, "uRgbShift"),
         uTime: gl.getUniformLocation(program, "uTime"),
+        uInk: gl.getUniformLocation(program, "uInk"),
+        uPrint: gl.getUniformLocation(program, "uPrint"),
       },
     };
 
@@ -669,6 +716,9 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     gl.uniform1f(uniforms.uStrength, options().strength);
     gl.uniform1f(uniforms.uRgbShift, options().rgbShift);
     gl.uniform1f(uniforms.uTime, (now / 1000) % 1000);
+    const inkColor = options().ink;
+    gl.uniform3f(uniforms.uInk, inkColor?.[0] ?? 1, inkColor?.[1] ?? 1, inkColor?.[2] ?? 1);
+    gl.uniform1f(uniforms.uPrint, inkColor ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     canvas.style.opacity = "1";
 
