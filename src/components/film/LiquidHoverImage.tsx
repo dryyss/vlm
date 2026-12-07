@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 type LiquidOptions = {
   /** Force de la déformation liquide, en fraction de la taille de l'image. */
@@ -9,34 +9,25 @@ type LiquidOptions = {
   rgbShift: number;
   /** Rayon de la bulle, en fraction du plus petit côté. */
   brush: number;
-  /** Encre de la bichromie (0 à 1 par canal), ou null pour laisser l'image telle quelle. */
-  ink: [number, number, number] | null;
 };
 
-type LiquidHoverImageProps = Partial<Omit<LiquidOptions, "ink">> & {
+type LiquidHoverImageProps = Partial<LiquidOptions> & {
   /** Image fixe, affichée en permanence. */
   src: string;
   /** Vidéo qui ne joue que dans la trace du pinceau, sous la souris. */
   videoSrc?: string;
-  /**
-   * Couleur d'encre (« #rrggbb »). L'image fixe est alors imprimée en bichromie de
-   * cette couleur, et seule la bulle montre la vidéo en vraies couleurs.
-   */
-  tint?: string;
   alt?: string;
   className?: string;
 };
 
 /**
  * Image fixe dont la trace de la souris révèle une vidéo, avec une déformation
- * liquide et un léger décalage RVB. Sur les écrans tactiles, la bulle se promène
- * toute seule sur l'image la plus proche du centre de l'écran. Sans WebGL ou si
- * l'utilisateur a demandé moins d'animations, l'image reste simplement affichée.
+ * liquide et un léger décalage RVB. Sans WebGL, au tactile ou si l'utilisateur
+ * a demandé moins d'animations, l'image reste simplement affichée.
  */
 export default function LiquidHoverImage({
   src,
   videoSrc,
-  tint,
   alt = "",
   className = "",
   strength = 0.04,
@@ -46,12 +37,11 @@ export default function LiquidHoverImage({
   const rootRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
-  const ink = useMemo(() => parseHexColor(tint), [tint]);
-  const optionsRef = useRef<LiquidOptions>({ strength, rgbShift, brush, ink });
+  const optionsRef = useRef<LiquidOptions>({ strength, rgbShift, brush });
 
   useEffect(() => {
-    optionsRef.current = { strength, rgbShift, brush, ink };
-  }, [strength, rgbShift, brush, ink]);
+    optionsRef.current = { strength, rgbShift, brush };
+  }, [strength, rgbShift, brush]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -73,19 +63,7 @@ export default function LiquidHoverImage({
         decoding="async"
         draggable={false}
         className="absolute inset-0 h-full w-full object-cover"
-        style={ink ? { filter: PRINT_FILTER } : undefined}
       />
-      {/* Bichromie au repos : même rendu que le shader, qui prend le relais dès que la bulle existe. */}
-      {ink && (
-        <>
-          <div aria-hidden className="pointer-events-none absolute inset-0 mix-blend-multiply" style={{ background: tint }} />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 mix-blend-screen"
-            style={{ background: `rgb(${ink.map((channel) => Math.round(channel * 255 * PRINT_SHADOW)).join(" ")})` }}
-          />
-        </>
-      )}
       {/* Le canvas WebGL est créé ici au premier survol, puis retiré au repos. */}
       <div ref={mountRef} aria-hidden className="pointer-events-none absolute inset-0" />
     </div>
@@ -101,22 +79,6 @@ const TRAIL_SIZE = 224; // px du plus grand côté de la texture de trace
 const IDLE_RELEASE = 6000; // ms de repos avant de libérer le contexte WebGL
 const MAX_DPR = 2;
 const SPEED_FOR_FULL_PUSH = 2.2; // tailles d'image par seconde
-const AUTO_DWELL = 4500; // ms qu'une image garde la bulle avant de la passer à sa voisine de rangée
-const AUTO_SETTLE = 140; // ms sans scroll avant de choisir l'image animée
-const AUTO_PUSH = 3.5; // la bulle automatique est lente : on amplifie son sillage
-
-// Impression en bichromie : niveaux de gris contrastés, multipliés par l'encre, puis les
-// ombres gardent un peu d'encre (fusion « écran ») pour ne pas tomber au noir.
-// Le rendu CSS (image au repos) et le shader (image dans le canvas) suivent la même recette.
-const PRINT_FILTER = "grayscale(1) contrast(1.2)";
-const PRINT_SHADOW = 0.24;
-
-function parseHexColor(hex?: string): [number, number, number] | null {
-  const match = /^#([0-9a-f]{6})$/i.exec(hex ?? "");
-  if (!match) return null;
-  const value = parseInt(match[1], 16);
-  return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
-}
 
 const VERTEX = `
 attribute vec2 aPos;
@@ -143,14 +105,6 @@ uniform float uVideoMix;
 uniform float uStrength;
 uniform float uRgbShift;
 uniform float uTime;
-uniform vec3 uInk;
-uniform float uPrint;
-
-vec3 printed(vec3 color) {
-  float gray = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  vec3 inked = clamp((gray - 0.5) * 1.2 + 0.5, 0.0, 1.0) * uInk;
-  return inked + uInk * ${PRINT_SHADOW.toFixed(2)} * (1.0 - inked);
-}
 
 float ink(vec2 uv) {
   return texture2D(uTrail, uv).b;
@@ -193,9 +147,6 @@ void main() {
     texture2D(uVideo, vuv - vsplit).b
   );
 
-  // Avec une encre, l'image fixe est imprimée ; la vidéo reste en vraies couleurs dans la bulle.
-  still = mix(still, printed(still), uPrint);
-
   float mask = smoothstep(0.42, 0.56, m) * uVideoMix;
   gl_FragColor = vec4(mix(still, moving, mask), 1.0);
 }`;
@@ -209,7 +160,7 @@ type GLState = {
   videoTex: WebGLTexture;
   trailTex: WebGLTexture;
   uniforms: Record<
-    "uVideoScale" | "uTexel" | "uVideoMix" | "uStrength" | "uRgbShift" | "uTime" | "uInk" | "uPrint",
+    "uVideoScale" | "uTexel" | "uVideoMix" | "uStrength" | "uRgbShift" | "uTime",
     WebGLUniformLocation | null
   >;
 };
@@ -255,73 +206,6 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
-/* ------------------------- écrans tactiles : la scène ------------------------- */
-// Sans souris, une seule image s'anime à la fois (un seul contexte WebGL, un seul
-// décodage vidéo) : la plus proche du centre de l'écran.
-
-type AutoItem = { el: HTMLElement; set: (on: boolean) => void };
-
-const autoItems = new Set<AutoItem>();
-let autoCurrent: AutoItem | null = null;
-let autoSettleTimer: ReturnType<typeof setTimeout> | undefined;
-let autoRotateTimer: ReturnType<typeof setInterval> | undefined;
-let autoLastScroll = 0;
-
-function electAuto() {
-  const viewport = window.innerHeight;
-  const candidates: { item: AutoItem; distance: number; left: number }[] = [];
-  for (const item of autoItems) {
-    const rect = item.el.getBoundingClientRect();
-    const visible = Math.min(rect.bottom, viewport) - Math.max(rect.top, 0);
-    if (rect.height > 0 && visible >= rect.height * 0.6) {
-      candidates.push({ item, distance: Math.abs((rect.top + rect.bottom) / 2 - viewport / 2), left: rect.left });
-    }
-  }
-  let next: AutoItem | null = null;
-  if (candidates.length) {
-    const nearest = Math.min(...candidates.map((c) => c.distance));
-    // Les images d'une même rangée prennent la bulle à tour de rôle.
-    const row = candidates.filter((c) => c.distance - nearest < 24).sort((a, b) => a.left - b.left);
-    next = row[Math.floor(performance.now() / AUTO_DWELL) % row.length].item;
-  }
-  if (next === autoCurrent) return;
-  autoCurrent?.set(false);
-  autoCurrent = next;
-  next?.set(true);
-}
-
-// On attend la fin du scroll : créer un contexte WebGL en plein défilement ferait sauter l'image.
-function onAutoScroll() {
-  autoLastScroll = performance.now();
-  clearTimeout(autoSettleTimer);
-  autoSettleTimer = setTimeout(electAuto, AUTO_SETTLE);
-}
-
-function joinAutoStage(item: AutoItem) {
-  autoItems.add(item);
-  if (autoItems.size === 1) {
-    window.addEventListener("scroll", onAutoScroll, { passive: true });
-    window.addEventListener("resize", onAutoScroll);
-    autoRotateTimer = setInterval(() => {
-      if (performance.now() - autoLastScroll > AUTO_SETTLE) electAuto();
-    }, 500);
-  }
-  onAutoScroll();
-  return () => {
-    autoItems.delete(item);
-    if (autoCurrent === item) {
-      autoCurrent = null;
-      item.set(false);
-    }
-    if (autoItems.size === 0) {
-      window.removeEventListener("scroll", onAutoScroll);
-      window.removeEventListener("resize", onAutoScroll);
-      clearInterval(autoRotateTimer);
-      clearTimeout(autoSettleTimer);
-    }
-  };
-}
-
 function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -355,10 +239,7 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
   const coverCanvas = document.createElement("canvas");
   const coverCtx = coverCanvas.getContext("2d");
 
-  let hovering = false; // une souris est sur l'image
-  let auto = false; // écran tactile : cette image a été choisie par la scène
-  let autoStart = 0;
-  const autoPhase = Math.random() * Math.PI * 2; // chaque image a son propre trajet
+  let hovering = false;
   let clientX = 0;
   let clientY = 0;
   let presence = 0; // 0 → 1 : la bulle sous la souris
@@ -415,7 +296,7 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
           () => {
             textureImageLoading = false;
             textureImage = img;
-            if (hovering || auto) activate();
+            if (hovering) activate();
           },
           { once: true },
         );
@@ -429,7 +310,7 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     copy.onload = () => {
       textureImageLoading = false;
       textureImage = copy;
-      if (hovering || auto) activate();
+      if (hovering && !destroyed) activate();
     };
     copy.onerror = () => {
       textureImageLoading = false;
@@ -504,8 +385,6 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
         uStrength: gl.getUniformLocation(program, "uStrength"),
         uRgbShift: gl.getUniformLocation(program, "uRgbShift"),
         uTime: gl.getUniformLocation(program, "uTime"),
-        uInk: gl.getUniformLocation(program, "uInk"),
-        uPrint: gl.getUniformLocation(program, "uPrint"),
       },
     };
 
@@ -562,10 +441,6 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
         videoBroken = true;
       });
       video.src = videoSrc;
-      // Présente dans la page mais invisible : les navigateurs mobiles lisent plus volontiers
-      // une vidéo muette quand elle fait partie du document.
-      video.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none";
-      mount.appendChild(video);
       if (canWatchFrames) {
         const onFrame = () => {
           videoFrameWaiting = true;
@@ -651,53 +526,49 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     const dt = clamp((now - lastTime) / 1000, 0.001, 0.05);
     lastTime = now;
 
-    // Cible de la bulle : la souris, sinon le trajet automatique des écrans tactiles.
-    let target: { x: number; y: number } | null = null;
+    // Position recalculée à chaque image : elle reste juste pendant un scroll ou un zoom.
     if (hovering) {
-      // Recalculée à chaque image : elle reste juste pendant un scroll ou un zoom.
       const rect = root.getBoundingClientRect();
       const nx = (clientX - rect.left) / Math.max(rect.width, 1);
       const ny = (clientY - rect.top) / Math.max(rect.height, 1);
-      if (nx < 0 || nx > 1 || ny < 0 || ny > 1) hovering = false;
-      else target = { x: nx, y: ny };
-    }
-    if (!target && auto) target = autoPath(now);
+      if (nx < 0 || nx > 1 || ny < 0 || ny > 1) {
+        hovering = false;
+      } else {
+        const follow = 1 - Math.exp(-dt * 22);
+        const px = head.x;
+        const py = head.y;
+        head.x += (nx - head.x) * follow;
+        head.y += (ny - head.y) * follow;
+        const ease = 1 - Math.exp(-dt * 14);
+        velocity.x += (clamp((head.x - px) / dt / SPEED_FOR_FULL_PUSH, -1, 1) - velocity.x) * ease;
+        velocity.y += (clamp((head.y - py) / dt / SPEED_FOR_FULL_PUSH, -1, 1) - velocity.y) * ease;
 
-    if (target) {
-      const follow = 1 - Math.exp(-dt * (hovering ? 22 : 6));
-      const px = head.x;
-      const py = head.y;
-      head.x += (target.x - head.x) * follow;
-      head.y += (target.y - head.y) * follow;
-      const ease = 1 - Math.exp(-dt * 14);
-      const push = (hovering ? 1 : AUTO_PUSH) / SPEED_FOR_FULL_PUSH;
-      velocity.x += (clamp(((head.x - px) / dt) * push, -1, 1) - velocity.x) * ease;
-      velocity.y += (clamp(((head.y - py) / dt) * push, -1, 1) - velocity.y) * ease;
-
-      // On sème la trace derrière la bulle, sans trou quand elle va vite.
-      const gap = Math.hypot((head.x - lastPoint.x) * width, (head.y - lastPoint.y) * height);
-      const step = Math.max(3, options().brush * Math.min(width, height) * 0.45);
-      if (gap > step * 0.5) {
-        const count = Math.min(8, Math.max(1, Math.round(gap / step)));
-        for (let i = 1; i <= count; i++) {
-          const t = i / count;
-          points.push({
-            x: lastPoint.x + (head.x - lastPoint.x) * t,
-            y: lastPoint.y + (head.y - lastPoint.y) * t,
-            vx: velocity.x,
-            vy: velocity.y,
-            born: now,
-          });
+        // On sème la trace derrière la souris, sans trou quand elle va vite.
+        const gap = Math.hypot((head.x - lastPoint.x) * width, (head.y - lastPoint.y) * height);
+        const step = Math.max(3, options().brush * Math.min(width, height) * 0.45);
+        if (gap > step * 0.5) {
+          const count = Math.min(8, Math.max(1, Math.round(gap / step)));
+          for (let i = 1; i <= count; i++) {
+            const t = i / count;
+            points.push({
+              x: lastPoint.x + (head.x - lastPoint.x) * t,
+              y: lastPoint.y + (head.y - lastPoint.y) * t,
+              vx: velocity.x,
+              vy: velocity.y,
+              born: now,
+            });
+          }
+          lastPoint.x = head.x;
+          lastPoint.y = head.y;
         }
-        lastPoint.x = head.x;
-        lastPoint.y = head.y;
       }
-    } else {
+    }
+    if (!hovering) {
       const settle = 1 - Math.exp(-dt * 8);
       velocity.x -= velocity.x * settle;
       velocity.y -= velocity.y * settle;
     }
-    presence += ((target ? 1 : 0) - presence) * (1 - Math.exp(-dt * (target ? 12 : 7)));
+    presence += ((hovering ? 1 : 0) - presence) * (1 - Math.exp(-dt * (hovering ? 12 : 7)));
     points = points.filter((p) => now - p.born < TRAIL_LIFE);
 
     const hasVideoFrame = uploadVideoFrame();
@@ -716,13 +587,10 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     gl.uniform1f(uniforms.uStrength, options().strength);
     gl.uniform1f(uniforms.uRgbShift, options().rgbShift);
     gl.uniform1f(uniforms.uTime, (now / 1000) % 1000);
-    const inkColor = options().ink;
-    gl.uniform3f(uniforms.uInk, inkColor?.[0] ?? 1, inkColor?.[1] ?? 1, inkColor?.[2] ?? 1);
-    gl.uniform1f(uniforms.uPrint, inkColor ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     canvas.style.opacity = "1";
 
-    if (!hovering && !auto && points.length === 0 && presence < 0.01) {
+    if (!hovering && points.length === 0 && presence < 0.01) {
       stop();
       idleTimer = setTimeout(releaseGL, IDLE_RELEASE);
       return;
@@ -752,33 +620,6 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     bubbleBorn = true;
     lastTime = performance.now();
     frame = requestAnimationFrame(tick);
-  }
-
-  /* ---------------------------- écrans tactiles --------------------------- */
-
-  /** Trajet lent en forme de huit, propre à chaque image. */
-  function autoPath(now: number) {
-    const t = (now - autoStart) / 1000;
-    return {
-      x: 0.5 + 0.27 * Math.sin(t * 0.9 + autoPhase),
-      y: 0.46 + 0.25 * Math.sin(t * 0.61 + autoPhase * 1.7),
-    };
-  }
-
-  function setAuto(on: boolean) {
-    if (destroyed || auto === on) return;
-    auto = on;
-    // Repère pour le style de la vignette (cadre rouge, comme au survol).
-    root.toggleAttribute("data-liquid-live", on);
-    if (!on) return;
-    autoStart = performance.now();
-    if (presence < 0.05 && !hovering) {
-      const start = autoPath(autoStart);
-      head.x = lastPoint.x = start.x;
-      head.y = lastPoint.y = start.y;
-      velocity.x = velocity.y = 0;
-    }
-    activate();
   }
 
   /* -------------------------------- souris -------------------------------- */
@@ -826,11 +667,10 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
 
   /* ----------------------------- préchargement ---------------------------- */
 
-  // À la souris, l'extrait se télécharge dès que la vignette approche de l'écran :
-  // au premier survol, la bulle montre la vidéo tout de suite au lieu d'attendre
-  // le réseau. Au tactile, rien n'est préchargé : seule la vignette qui prend la
-  // bulle charge son extrait. Rien du tout avec les animations réduites ou quand
-  // le visiteur économise ses données.
+  // L'extrait se télécharge dès que la vignette approche de l'écran : au premier
+  // survol, la bulle montre la vidéo tout de suite au lieu d'attendre le réseau.
+  // Rien n'est chargé là où la bulle n'existe pas (tactile, animations réduites)
+  // ni quand le visiteur économise ses données.
   let warmup: IntersectionObserver | null = null;
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })
     .connection;
@@ -849,16 +689,8 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     warmup.observe(root);
   }
 
-  // Pas de survol possible (téléphone, tablette) : l'image rejoint la scène automatique.
-  const leaveAutoStage =
-    videoSrc && window.matchMedia("(hover: none)").matches && !frugal && !reducedMotion.matches
-      ? joinAutoStage({ el: root, set: setAuto })
-      : null;
-
   return () => {
-    leaveAutoStage?.();
     destroyed = true;
-    root.removeAttribute("data-liquid-live");
     clearTimeout(idleTimer);
     observer.disconnect();
     warmup?.disconnect();
@@ -869,7 +701,6 @@ function createLiquidHover({ root, mount, img, src, videoSrc, options }: Setup) 
     stop();
     releaseGL();
     if (video) {
-      video.remove();
       video.removeAttribute("src");
       video.load();
       video = null;
